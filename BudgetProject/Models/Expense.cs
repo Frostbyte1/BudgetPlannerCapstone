@@ -15,5 +15,5 @@ public partial class Expense
 
     public string Category { get; set; } = null!;
 
-    public virtual Budget Budget { get; set; } = null!;
+    public virtual Budget? Budget { get; set; } 
 }
