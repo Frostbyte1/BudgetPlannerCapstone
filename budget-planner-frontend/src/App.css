@@ -182,3 +182,49 @@
     border-right-color: var(--border);
   }
 }
+
+/* Black text on a white background */
+main {
+  color: #000;
+  background-color: #fff;
+}
+
+main label,
+main p,
+main h1,
+main h2,
+main h3,
+main li {
+  color: #000;
+}
+
+/* Remove bullets and the space reserved for them */
+main ul {
+  list-style: none;
+  padding: 0;
+  margin: 16px 0;
+}
+
+/* Give each budget and expense its own rectangular border */
+main li {
+  border: 1px solid #777;
+  background-color: #fff;
+  padding: 16px;
+  margin-bottom: 12px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+/* Separate the buttons slightly */
+main li button {
+  margin-left: 8px;
+  margin-top: 6px;
+}
+
+/* Keep input text readable too */
+main input,
+main select,
+main button {
+  color: #000;
+  background-color: #fff;
+}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import './App.css'
 
+//Defines the types for Budget and Expense objects
 type Budget = {
   budgetId: number
   budgetName: string
@@ -16,6 +17,7 @@ type Expense = {
   category: string
 }
 
+//These are the API endpoints for budgets and expenses
 const BUDGETS_API = 'https://localhost:7012/api/Budgets'
 const EXPENSES_API = 'https://localhost:7012/api/Expenses'
 
@@ -25,10 +27,14 @@ function App() {
   const [expenses, setExpenses] = useState<Expense[]>([])
   const [expenseName, setExpenseName] = useState('')
   const [expenseAmount, setExpenseAmount] = useState('')
+  const [editingExpenseId, setEditingExpenseId] =
+  useState<number | null>(null)
   const [expenseCategory, setExpenseCategory] =
   useState<'Required' | 'Luxury'>('Required')
   const [budgetName, setBudgetName] = useState('')
   const [income, setIncome] = useState('')
+  const [editingBudgetId, setEditingBudgetId] =
+  useState<number | null>(null)
   const [message, setMessage] = useState('')
 
   const selectedBudget = budgets.find(
@@ -87,84 +93,294 @@ const remainingMoney =
     }
   }
 
-  async function saveBudget() {
-    if (budgetName === '' || income === '') {
-      setMessage('Please enter a budget name and monthly income.')
-      return
-    }
+ async function saveBudget() {
+  const name = budgetName.trim()
+  const monthlyIncome = Number(income)
 
-    try {
+  if (name === '' || income.trim() === '') {
+    setMessage('Please enter a budget name and monthly income.')
+    return
+  }
+
+  if (!Number.isFinite(monthlyIncome) || monthlyIncome < 0) {
+    setMessage('Please enter a valid income of zero or more.')
+    return
+  }
+
+  const isEditing = editingBudgetId !== null
+  const existingBudget = budgets.find(
+    (budget) => budget.budgetId === editingBudgetId
+  )
+
+  if (isEditing && !existingBudget) {
+    setMessage('That budget could not be found. Cancel and select it again.')
+    return
+  }
+
+  try {
+    if (existingBudget) {
+      const updatedBudget: Budget = {
+        ...existingBudget,
+        budgetName: name,
+        monthlyIncome: monthlyIncome,
+      }
+
+      const response = await fetch(
+        `${BUDGETS_API}/${existingBudget.budgetId}`,
+        {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(updatedBudget),
+        }
+      )
+
+      if (!response.ok) {
+        throw new Error('The budget could not be updated.')
+      }
+
+      setBudgets((currentBudgets) =>
+        currentBudgets.map((budget) =>
+          budget.budgetId === updatedBudget.budgetId
+            ? updatedBudget
+            : budget
+        )
+      )
+    } else {
       const response = await fetch(BUDGETS_API, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          budgetName: budgetName,
-          monthlyIncome: Number(income),
+          budgetName: name,
+          monthlyIncome: monthlyIncome,
         }),
       })
 
       if (!response.ok) {
         throw new Error('The budget could not be saved.')
       }
-      await getBudgets()
-      setMessage('Budget saved successfully!')
-    } catch (error) {
-      setMessage(
-        error instanceof Error ? error.message : 'An unknown error occurred.'
-      )
+
+      const savedBudget: Budget = await response.json()
+
+      setBudgets((currentBudgets) => [
+        ...currentBudgets,
+        savedBudget,
+      ])
     }
+
+    cancelEditingBudget()
+
+    setMessage(
+      isEditing
+        ? 'Budget updated successfully!'
+        : 'Budget saved successfully!'
+    )
+  } catch (error) {
+    setMessage(
+      error instanceof Error
+        ? error.message
+        : 'An unknown error occurred.'
+    )
   }
-
-  async function saveExpense() {
-    if (selectedBudgetId === null) {
-      setMessage('Please select a budget first.')
-      return
-    }
-
-    if (expenseName.trim() === '' || expenseAmount === '') {
-      setMessage('Please enter an expense name and amount.')
-      return
-    }
-
-const amount = Number(expenseAmount)
-
-if (!Number.isFinite(amount) || amount <= 0) {
-  setMessage('Please enter a valid expense amount.')
-  return
 }
 
-try {
-  const response = await fetch(EXPENSES_API, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      budgetId: selectedBudgetId,
-      expenseName: expenseName,
-      amount: amount,
-      category: expenseCategory,
+ async function saveExpense() {
+  if (selectedBudgetId === null) {
+    setMessage('Please select a budget first.')
+    return
+  }
+
+  if (expenseName.trim() === '' || expenseAmount === '') {
+    setMessage('Please enter an expense name and amount.')
+    return
+  }
+
+  const amount = Number(expenseAmount)
+
+  if (!Number.isFinite(amount) || amount <= 0) {
+    setMessage('Please enter a valid expense amount.')
+    return
+  }
+
+  const isEditing = editingExpenseId !== null
+
+  const expenseToSave = {
+    budgetId: selectedBudgetId,
+    expenseName: expenseName.trim(),
+    amount: amount,
+    category: expenseCategory,
+    ...(isEditing ? { expenseId: editingExpenseId } : {}),
+  }
+
+  try {
+    const response = await fetch(
+      isEditing
+        ? `${EXPENSES_API}/${editingExpenseId}`
+        : EXPENSES_API,
+      {
+        method: isEditing ? 'PUT' : 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(expenseToSave),
+      }
+    )
+
+    if (!response.ok) {
+      throw new Error('The expense could not be saved.')
+    }
+
+    // Update the displayed record after a successful edit.
+    if (isEditing) {
+      setExpenses((currentExpenses) =>
+        currentExpenses.map((expense) =>
+          expense.expenseId === editingExpenseId
+            ? { ...expense, ...expenseToSave, expenseId: expense.expenseId }
+            : expense
+        )
+      )
+    } else {
+      const savedExpense: Expense = await response.json()
+      setExpenses((currentExpenses) => [
+        ...currentExpenses,
+        savedExpense,
+      ])
+    }
+
+    cancelEditingExpense()
+    setMessage(
+      isEditing
+        ? 'Expense updated successfully!'
+        : 'Expense saved successfully!'
+    )
+  } catch (error) {
+    setMessage(
+      error instanceof Error ? error.message : 'An unknown error occurred.'
+    )
+  }
+}
+
+async function deleteExpense(expenseId: number, expenseName: string) {
+  const confirmed = window.confirm(
+    `Delete "${expenseName}"? This cannot be undone.`
+  )
+
+  if (!confirmed) {
+    return
+  }
+
+  try {
+    const response = await fetch(`${EXPENSES_API}/${expenseId}`, {
+      method: 'DELETE',
     })
-  })
 
- if (!response.ok) {
-  throw new Error('The expense could not be saved.')
+    if (!response.ok) {
+      throw new Error('The expense could not be deleted.')
+    }
+
+    if (editingExpenseId === expenseId) {
+  cancelEditingExpense()
 }
 
-await getExpenses()
-
-setExpenseName('')
-setExpenseAmount('')
-setExpenseCategory('Required')
-setMessage('Expense saved successfully!')
-    } catch (error) {
-      setMessage(
-        error instanceof Error ? error.message : 'An unknown error occurred.'
-      )
-    }
+    await getExpenses()
+    setMessage('Expense deleted successfully!')
+  } catch (error) {
+    setMessage(
+      error instanceof Error ? error.message : 'An unknown error occurred.'
+    )
   }
+}
+
+async function deleteBudget(
+  budgetId: number,
+  budgetName: string
+) {
+  const confirmed = window.confirm(
+    `Delete "${budgetName}" and all its expenses? This cannot be undone.`
+  )
+
+  if (!confirmed) {
+    return
+  }
+
+  try {
+    const response = await fetch(
+      `${BUDGETS_API}/${budgetId}`,
+      {
+        method: 'DELETE',
+      }
+    )
+
+    if (!response.ok) {
+      throw new Error('The budget could not be deleted.')
+    }
+
+    if (editingBudgetId === budgetId) {
+      cancelEditingBudget()
+    }
+
+    if (selectedBudgetId === budgetId) {
+      cancelEditingExpense()
+    }
+
+    setSelectedBudgetId((currentId) =>
+      currentId === budgetId ? null : currentId
+    )
+
+    setBudgets((currentBudgets) =>
+      currentBudgets.filter(
+        (budget) => budget.budgetId !== budgetId
+      )
+    )
+
+    setExpenses((currentExpenses) =>
+      currentExpenses.filter(
+        (expense) => expense.budgetId !== budgetId
+      )
+    )
+
+    setMessage('Budget and its expenses deleted successfully!')
+  } catch (error) {
+    setMessage(
+      error instanceof Error
+        ? error.message
+        : 'An unknown error occurred.'
+    )
+  }
+}
+
+function startEditingExpense(expense: Expense) {
+  setEditingExpenseId(expense.expenseId)
+  setExpenseName(expense.expenseName)
+  setExpenseAmount(String(expense.amount))
+  setExpenseCategory(
+    expense.category === 'Luxury' ? 'Luxury' : 'Required'
+  )
+  setMessage('')
+}
+
+function cancelEditingExpense() {
+  setEditingExpenseId(null)
+  setExpenseName('')
+  setExpenseAmount('')
+  setExpenseCategory('Required')
+}
+
+function startEditingBudget(budget: Budget) {
+  setEditingBudgetId(budget.budgetId)
+  setBudgetName(budget.budgetName)
+  setIncome(String(budget.monthlyIncome))
+  setMessage('')
+}
+
+function cancelEditingBudget() {
+  setEditingBudgetId(null)
+  setBudgetName('')
+  setIncome('')
+}
 
   return (
     <main>
@@ -192,9 +408,15 @@ setMessage('Expense saved successfully!')
 
       
 
-      <button type="button" onClick={saveBudget}>
-        Save Budget
-      </button>
+     <button type="button" onClick={saveBudget}>
+  {editingBudgetId === null ? 'Save Budget' : 'Save Changes'}
+</button>
+
+{editingBudgetId !== null && (
+  <button type="button" onClick={cancelEditingBudget}>
+    Cancel
+  </button>
+)}
 
       <p>{message}</p>
 
@@ -209,9 +431,25 @@ setMessage('Expense saved successfully!')
              {budget.budgetName} — Monthly income: $
         {budget.monthlyIncome.toFixed(2)}
 
-        <button type="button" onClick={() => setSelectedBudgetId(budget.budgetId)}>
-          Select
-        </button> 
+       <button
+  type="button"
+  onClick={() => {
+    cancelEditingExpense()
+    setSelectedBudgetId(budget.budgetId)
+    setMessage('')
+  }}
+>
+  Select
+</button>
+<button
+  type="button"
+  onClick={() => startEditingBudget(budget)}
+>
+  Edit
+</button>
+        <button type="button" onClick={() => deleteBudget(budget.budgetId, budget.budgetName)}>
+          Delete
+        </button>
             </li>
           ))}
         </ul>
@@ -222,7 +460,7 @@ setMessage('Expense saved successfully!')
     <p>Selected budget ID: {selectedBudgetId}</p>
 
     <section>
-      <h2>Add Expense</h2>
+      <h2>{editingExpenseId === null ? 'Add Expense' : 'Edit Expense'}</h2>
 
       <div>
         
@@ -262,9 +500,15 @@ setMessage('Expense saved successfully!')
         </select>
       </div>
 
-     <button type="button" onClick={saveExpense}>
-  Add Expense
+    <button type="button" onClick={saveExpense}>
+  {editingExpenseId === null ? 'Add Expense' : 'Save Changes'}
 </button>
+
+{editingExpenseId !== null && (
+  <button type="button" onClick={cancelEditingExpense}>
+    Cancel
+  </button>
+)}
 
 <h3>Saved Expenses</h3>
 
@@ -276,6 +520,20 @@ setMessage('Expense saved successfully!')
       <li key={expense.expenseId}>
         {expense.expenseName} — ${expense.amount.toFixed(2)} —{' '}
         {expense.category}
+
+<button
+  type="button"
+  onClick={() => startEditingExpense(expense)}
+>
+  Edit
+</button>
+
+<button
+  type="button"
+  onClick={() => deleteExpense(expense.expenseId, expense.expenseName)}
+>
+  Delete
+</button>
       </li>
     ))}
   </ul>

@@ -76,17 +76,24 @@ public class BudgetsController : ControllerBase
         return CreatedAtAction("GetBudget", new { budgetid = budget.BudgetId }, budget);
     }
 
-    // DELETE: api/Budget/5
+    // DELETE: api/Budgets/5
     [HttpDelete("{budgetid}")]
-    public async Task<IActionResult> DeleteBudget(int? budgetid)
+    public async Task<IActionResult> DeleteBudget(int budgetid)
     {
         var budget = await _context.Budgets.FindAsync(budgetid);
+
         if (budget == null)
         {
             return NotFound();
         }
 
+        var expenses = await _context.Expenses
+            .Where(expense => expense.BudgetId == budgetid)
+            .ToListAsync();
+
+        _context.Expenses.RemoveRange(expenses);
         _context.Budgets.Remove(budget);
+
         await _context.SaveChangesAsync();
 
         return NoContent();
